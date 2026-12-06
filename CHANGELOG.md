@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- Added macOS auto-record: quill starts recording when a call window appears
+  (Zoom, Teams, Meet, Webex, Slack huddles, Discord, FaceTime) and stops when
+  it goes away, gated behind `auto_record` in the config. Manual recordings are
+  never auto-stopped.
+- Made call detection enumerate every window instead of only visible ones.
+  Minimized windows, windows on another Space, and windows behind a fullscreen
+  app all belong to a live call; visible-only enumeration reported "meeting
+  apps idle" mid-meeting and truncated recordings whenever the user switched
+  away from the call.
+- Made quill request the Screen Recording grant at startup. Window titles are
+  gated behind it, so without the grant detection failed silently with no
+  prompt to click.
+- Added `quill list` for a quick index of past sessions and their transcript
+  state.
+- Added `scripts/sign-macos` and documented signing: TCC matches grants against
+  the code signature's designated requirement, so an ad-hoc signature makes
+  every rebuild a new app and drops permissions. Sign with a stable identity
+  and grants survive rebuilds.
+
 ## 0.1.3 - 2026-08-04
 
 - Fixed macOS route changes silently truncating capture: both tracks now have

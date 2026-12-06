@@ -1,0 +1,40 @@
+#!/bin/sh
+# Sign the quill app bundle or executable with a stable identity so macOS
+# privacy grants survive rebuilds.
+#
+# TCC stores its grants against the code signature's designated requirement.
+# An ad-hoc signature is a hash of the binary, so every rebuild reads as a new
+# app: the old grant no longer matches ("Failed to match existing code
+# requirement") and window-title access disappears without a prompt to click.
+# Signing with a certificate keeps the requirement identical across rebuilds.
+set -eu
+
+if [ $# -ne 1 ]; then
+    printf 'usage: %s <Quill.app|quill-binary>\n' "$0" >&2
+    exit 64
+fi
+target=$1
+
+if [ ! -e "$target" ]; then
+    printf 'no such file: %s\n' "$target" >&2
+    exit 66
+fi
+
+# Explicit identity > first Apple Development cert > ad-hoc.
+identity=${QUILL_SIGN_IDENTITY:-}
+if [ -z "$identity" ]; then
+    identity=$(
+        security find-identity -p codesigning -v 2>/dev/null |
+            sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' |
+            head -1
+    )
+fi
+if [ -z "$identity" ]; then
+    identity=-
+    printf 'no Apple Development identity found; signing ad-hoc\n' >&2
+    printf 'permissions will reset on the next rebuild — see macos/README.md#signing\n' >&2
+fi
+
+codesign --force --sign "$identity" "$target"
+codesign --display --verbose=2 "$target" 2>&1 | sed -n 's/^Identifier=/identifier=/p'
+codesign --display -r- "$target" 2>&1 | sed -n 's/^designated => /designated requirement: /p'

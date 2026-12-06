@@ -115,6 +115,7 @@ Optional, at `~/.config/quill/config.json`:
 {
   "recordings_dir": "~/Recordings",
   "transcription": { "enabled": true, "engine": "parakeet" },
+  "auto_record": true,
   "on_stop": "my-hook"
 }
 ```
@@ -132,6 +133,29 @@ Optional, at `~/.config/quill/config.json`:
   argument, **after the transcript is written** (or right after recording if
   transcription is disabled). Wire it to whatever comes next: summarization,
   filing, indexing.
+- `auto_record` — start and stop recording when a call window appears and
+  disappears (default off). An object form, `{"enabled": true}`, is also
+  accepted so the key can grow options. See [Auto-record](#auto-record).
+
+## Auto-record
+
+With `auto_record` on, quill watches for call windows — Zoom, Teams, Meet
+(browser), Webex, Slack huddles, Discord, FaceTime — and records while one is
+up, so you don't have to remember the menu bar. Both edges debounce (3s to
+start, 20s to stop) so tab switching and title flickers don't produce a
+recording. A recording you started by hand is never stopped by the detector.
+
+The detector reads window titles, which macOS gates behind **Screen &
+System Audio Recording**. quill asks for that grant at startup; without it
+`kCGWindowName` is empty for every window and detection would fail silently.
+Only window titles of the apps above are inspected — nothing about window
+contents is read, and no audio leaves the machine.
+
+The implementation deliberately enumerates *all* windows rather than only
+visible ones: a call window that is minimized, on another Space, or behind a
+fullscreen app is still a live call. Visible-only enumeration made the
+detector report "meeting apps idle" mid-meeting and cut recordings short
+whenever the user switched away from the call.
 
 ## CLI
 
@@ -139,9 +163,34 @@ Optional, at `~/.config/quill/config.json`:
 quill                        # run the menu-bar daemon (^C to quit)
 quill run --out <dir>        # custom recordings root (default ~/Recordings)
 quill doctor                 # check permissions, recordings folder, models
+quill list [--preview]       # past sessions, whether each has a transcript
 quill install --launch-at-login
 quill install --uninstall
 ```
+
+## Signing
+
+TCC ties permission grants to the app's code signature. An ad-hoc signature
+(`codesign --sign -`) is a hash of the binary, so **every rebuild looks like a
+new app**: macOS refuses to reuse the old grant (`tccd: Failed to match
+existing code requirement`) and window-title access silently disappears until
+you re-grant, often without any prompt to click.
+
+Sign with a stable identity instead — any Apple Development certificate or a
+self-signed code-signing certificate in your login keychain works:
+
+```sh
+./scripts/sign-macos build/Quill.app        # or ~/Applications/Quill.app
+QUILL_SIGN_IDENTITY="Quill Local Signing" ./scripts/sign-macos ~/Applications/Quill.app
+```
+
+The resulting designated requirement is
+`identifier "com.digimata.quill" and certificate leaf[…] = "Apple Development: …"`
+— it depends on the certificate, not the binary, so grants survive rebuilds.
+Only changing the bundle identifier or the signing certificate forces a
+re-grant. Without an identity in the keychain the script falls back to ad-hoc,
+which is fine for a one-off build but means granting permissions again after
+the next one.
 
 ## Stack
 
@@ -160,6 +209,9 @@ quill install --uninstall
   per-process picker if it bothers you).
 - If recordings come out silent, check System Settings → Privacy & Security →
   Screen & System Audio Recording.
+- Auto-record needs the same Screen Recording grant — it reads window titles.
+  If auto-record stops working after a rebuild, the app was re-signed with a
+  different identity; sign with a stable one (see [Signing](#signing)).
 - Parakeet v2 is English-only. Other languages will come with the Whisper
   engine.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can

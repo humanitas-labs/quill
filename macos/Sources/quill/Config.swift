@@ -6,6 +6,7 @@ import Foundation
 ///       "recordings_dir": "~/Recordings",
 ///       "transcription": { "enabled": true, "engine": "parakeet" },
 ///       "mic_voice_processing": true,
+///       "auto_record": true,
 ///       "on_stop": "my-hook"
 ///     }
 ///
@@ -13,6 +14,9 @@ import Foundation
 /// ~/Recordings. `on_stop` is a shell command spawned with the session
 /// directory as its argument — after the transcript is written, or right
 /// after recording when transcription is disabled.
+///
+/// `auto_record` starts and stops recording when a meeting app's call window
+/// appears and disappears (Zoom, Teams, Meet, Webex, Slack, Discord, FaceTime).
 enum Config {
     static let path = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/quill/config.json")
@@ -55,6 +59,17 @@ enum Config {
     /// recording meetings through the speakers.
     static func micVoiceProcessing() -> Bool {
         load()?["mic_voice_processing"] as? Bool ?? false
+    }
+
+    /// Automatically start and stop recording when a call window is detected.
+    /// Default off — enable with `"auto_record": true` in config. An object
+    /// form (`{"enabled": true}`) is accepted so the key can grow options.
+    static func autoRecord() -> Bool {
+        if let enabled = load()?["auto_record"] as? Bool { return enabled }
+        if let options = load()?["auto_record"] as? [String: Any] {
+            return options["enabled"] as? Bool ?? false
+        }
+        return false
     }
 
     /// Parse the config file. A malformed config is reported on stderr rather
