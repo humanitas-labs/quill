@@ -7,7 +7,7 @@ struct Quill: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "quill",
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
-        subcommands: [Run.self, Doctor.self, Install.self],
+        subcommands: [Run.self, Doctor.self, Install.self, List.self],
         defaultSubcommand: Run.self
     )
 }
@@ -85,6 +85,10 @@ final class AppController {
     private var session: RecordingSession?
     private var captureStatus = RecordingSession.CaptureStatus.allHealthy
     private var ticker: Timer?
+    private var callDetector: CallDetector?
+    /// True when the live session was started by auto-record, so an unattended
+    /// stop never fights a recording the user started by hand.
+    private var autoOwnedSession = false
 
     init(root: URL) {
         self.root = root
@@ -92,6 +96,16 @@ final class AppController {
         menuBar.onOpenFolder = { [weak self] in self?.openFolder() }
         menuBar.onQuit = { [weak self] in self?.shutdown() }
         menuBar.update(.idle)
+
+        if Config.autoRecord() {
+            let detector = CallDetector()
+            detector.onChange = { [weak self] snapshot in
+                self?.handleCallChange(snapshot)
+            }
+            detector.start()
+            callDetector = detector
+            menuBar.updateAutoRecord(true)
+        }
 
         Task { [transcription, root] in
             await transcription.setStatusHandler { status in
@@ -105,15 +119,35 @@ final class AppController {
 
     /// Stop any live session cleanly (finalizing files) and exit.
     func shutdown() {
+        callDetector?.stop()
         stopSession()
         NSApp.terminate(nil)
     }
 
     private func toggle() {
+        // A manual toggle always wins over the detector: auto-record will not
+        // stop a session the user started, and a manual stop stays stopped
+        // even while the call window is still up.
+        autoOwnedSession = false
         if session == nil {
             startSession()
         } else {
             stopSession()
+        }
+    }
+
+    /// Auto-record edge handler. Stops only sessions it started itself.
+    private func handleCallChange(_ snapshot: CallDetector.Snapshot) {
+        if snapshot.inCall {
+            guard session == nil else { return }
+            FileHandle.standardError.write(Data("auto-record start · \(snapshot.reason)\n".utf8))
+            autoOwnedSession = true
+            startSession()
+            notifyUser(title: "quill — call detected", body: snapshot.reason)
+        } else if autoOwnedSession, session != nil {
+            FileHandle.standardError.write(Data("auto-record stop · \(snapshot.reason)\n".utf8))
+            stopSession()
+            autoOwnedSession = false
         }
     }
 
@@ -139,6 +173,7 @@ final class AppController {
         } catch {
             FileHandle.standardError.write(Data("recording start failed: \(error)\n".utf8))
             notifyUser(title: "quill — recording failed", body: "\(error)")
+            autoOwnedSession = false
             return
         }
 

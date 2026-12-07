@@ -20,6 +20,7 @@ final class MenuBarController {
     private let stateLabel: NSMenuItem
     private let warningLabel: NSMenuItem
     private let transcriptionLabel: NSMenuItem
+    private let autoRecordLabel: NSMenuItem
     private let toggleItem: NSMenuItem
 
     var onToggle: (() -> Void)?
@@ -45,6 +46,13 @@ final class MenuBarController {
         transcriptionLabel.isEnabled = false
         transcriptionLabel.isHidden = true
         menu.addItem(transcriptionLabel)
+
+        // Present only when auto_record is enabled in config: it explains why a
+        // recording may start on its own.
+        autoRecordLabel = NSMenuItem(title: "auto-record on", action: nil, keyEquivalent: "")
+        autoRecordLabel.isEnabled = false
+        autoRecordLabel.isHidden = true
+        menu.addItem(autoRecordLabel)
 
         menu.addItem(.separator())
 
@@ -122,6 +130,11 @@ final class MenuBarController {
     func updateTranscription(_ text: String?) {
         transcriptionLabel.title = text ?? ""
         transcriptionLabel.isHidden = text == nil
+    }
+
+    /// Show the auto-record line when call detection is running.
+    func updateAutoRecord(_ enabled: Bool) {
+        autoRecordLabel.isHidden = !enabled
     }
 
     // Inlined Lucide feather SVG. Keeping it in source means the executable
