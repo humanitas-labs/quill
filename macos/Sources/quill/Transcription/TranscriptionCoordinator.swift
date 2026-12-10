@@ -21,8 +21,17 @@ actor TranscriptionCoordinator {
     private var statusHandler: (@Sendable (Status) -> Void)?
     private let engineFactory: @Sendable () throws -> any TranscriptionEngine
 
-    init(engineFactory: @escaping @Sendable () throws -> any TranscriptionEngine = { try TranscriptionProvider().makeEngine() }) {
+    init(engineFactory: @escaping @Sendable () throws -> any TranscriptionEngine = { try makeEngine() }) {
         self.engineFactory = engineFactory
+    }
+
+    static func makeEngine(configuration: [String: Any] = Config.transcription() ?? [:]) throws -> any TranscriptionEngine {
+        let configured = configuration["engine"] as? String ?? "parakeet"
+        if configured == "handy" { return HandyEngine(selection: try HandyEngine.select(configuration: configuration)) }
+        if configured != "parakeet" {
+            FileHandle.standardError.write(Data("warning: unknown transcription engine \"\(configured)\" — using parakeet\n".utf8))
+        }
+        return ParakeetEngine()
     }
 
     func setStatusHandler(_ handler: @escaping @Sendable (Status) -> Void) {
@@ -119,7 +128,9 @@ actor TranscriptionCoordinator {
         for input in inputs {
             let audio = dir.appendingPathComponent(input.file)
             guard FileManager.default.fileExists(atPath: audio.path) else {
-                throw TranscriptionCommandError("session audio file is missing: \(audio.path)")
+                if engine is HandyEngine { throw HandyError("session audio file is missing: \(audio.path)") }
+                log(dir, "skipping missing segment \(input.file)")
+                continue
             }
             log(dir, "transcribing \(input.file) (\(engine.name))")
             // One bad segment (empty, truncated) shouldn't cost us the rest —
@@ -127,7 +138,9 @@ actor TranscriptionCoordinator {
             let segments: [TranscriptSegment]
             do {
                 segments = try await engine.transcribe(audio)
-            } catch let error as UnreadableTranscriptionInput {
+            } catch {
+                // Preserve native behavior, but never mark a failed Handy job complete.
+                if engine is HandyEngine && !(error is UnreadableTranscriptionInput) { throw error }
                 log(dir, "skipping \(input.file): \(error)")
                 continue
             }

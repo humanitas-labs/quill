@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-enum CommandProcess {
+enum HandyProcess {
     private static let maxStdoutBytes: UInt64 = 16 * 1024 * 1024
     private static let maxStderrBytes: UInt64 = 4 * 1024 * 1024
 
@@ -37,7 +37,7 @@ enum CommandProcess {
                 }
                 if errno == EINTR { continue }
                 if errno == EAGAIN || errno == EWOULDBLOCK { return false }
-                throw TranscriptionCommandError("could not read command output: \(String(cString: strerror(errno)))")
+                throw HandyError("could not read Handy output: \(String(cString: strerror(errno)))")
             }
         }
 
@@ -51,7 +51,7 @@ enum CommandProcess {
     static func executable(at path: String) throws -> URL {
         let expanded = (path as NSString).expandingTildeInPath
         guard expanded.hasPrefix("/"), !expanded.contains("\0") else {
-            throw TranscriptionCommandError("command executable must be an absolute path (or begin with ~/)")
+            throw HandyError("Handy executable must be an absolute path (or begin with ~/)")
         }
         return URL(fileURLWithPath: expanded)
     }
@@ -60,7 +60,7 @@ enum CommandProcess {
         var directory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: executable.path, isDirectory: &directory),
             !directory.boolValue, FileManager.default.isExecutableFile(atPath: executable.path)
-        else { throw TranscriptionCommandError("command executable not found or not executable: \(executable.path)") }
+        else { throw HandyError("Handy executable not found or not executable: \(executable.path)") }
     }
 
     /// Output pipes are drained together, retaining only bounded captures.
@@ -90,11 +90,11 @@ enum CommandProcess {
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         guard posix_spawn_file_actions_init(&actions) == 0 else {
-            throw TranscriptionCommandError("could not initialize command process")
+            throw HandyError("could not initialize Handy process")
         }
         guard posix_spawnattr_init(&attributes) == 0 else {
             posix_spawn_file_actions_destroy(&actions)
-            throw TranscriptionCommandError("could not initialize command process")
+            throw HandyError("could not initialize Handy process")
         }
         defer {
             posix_spawn_file_actions_destroy(&actions)
@@ -112,16 +112,16 @@ enum CommandProcess {
         guard actionError == 0,
             posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
             posix_spawnattr_setpgroup(&attributes, 0) == 0
-        else { throw TranscriptionCommandError("could not configure command process isolation") }
+        else { throw HandyError("could not configure Handy process isolation") }
 
         let strings = [executable.path] + arguments
         guard !strings.contains(where: { $0.contains("\0") }) else {
-            throw TranscriptionCommandError("command executable and arguments cannot contain NUL characters")
+            throw HandyError("Handy executable and arguments cannot contain NUL characters")
         }
         var argv: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
         guard argv.allSatisfy({ $0 != nil }) else {
             argv.compactMap { $0 }.forEach { free($0) }
-            throw TranscriptionCommandError("could not prepare command arguments")
+            throw HandyError("could not prepare Handy arguments")
         }
         argv.append(nil)
         defer { argv.compactMap { $0 }.forEach { free($0) } }
@@ -132,7 +132,7 @@ enum CommandProcess {
             )
         }
         guard spawnError == 0 else {
-            throw TranscriptionCommandError(
+            throw HandyError(
                 "could not start \(executable.lastPathComponent): \(String(cString: strerror(spawnError)))"
             )
         }
@@ -153,7 +153,7 @@ enum CommandProcess {
             let flags = fcntl(descriptor, F_GETFL)
             guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
                 terminate(processID)
-                throw TranscriptionCommandError("could not configure command output pipes")
+                throw HandyError("could not configure Handy output pipes")
             }
         }
 
@@ -172,8 +172,8 @@ enum CommandProcess {
                 if result == processID || (result < 0 && errno == ECHILD) {
                     processExited = true
                 } else if result < 0 && errno != EINTR {
-                    captureError = TranscriptionCommandError(
-                        "could not wait for command process: \(String(cString: strerror(errno)))"
+                    captureError = HandyError(
+                        "could not wait for Handy process: \(String(cString: strerror(errno)))"
                     )
                 }
             }
@@ -220,7 +220,7 @@ enum CommandProcess {
                 poll(buffer.baseAddress, nfds_t(buffer.count), 5)
             }
             if pollResult < 0, errno != EINTR, captureError == nil {
-                captureError = TranscriptionCommandError("could not poll command output: \(String(cString: strerror(errno)))")
+                captureError = HandyError("could not poll Handy output: \(String(cString: strerror(errno)))")
             }
         }
 
@@ -230,12 +230,12 @@ enum CommandProcess {
         if let overflow {
             let detail = String(decoding: stderr.data, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            throw TranscriptionCommandError(
+            throw HandyError(
                 "\(executable.lastPathComponent) \(overflow)" + (detail.isEmpty ? "" : ": \(detail)")
             )
         }
         if timedOut {
-            throw TranscriptionCommandError("\(executable.lastPathComponent) timed out after \(timeout) seconds")
+            throw HandyError("\(executable.lastPathComponent) timed out after \(timeout) seconds")
         }
 
         let signal = status & 0x7f
@@ -247,7 +247,7 @@ enum CommandProcess {
                 detail.isEmpty
                 ? String(decoding: stdout.data.suffix(4096), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                 : detail
-            throw TranscriptionCommandError(
+            throw HandyError(
                 "\(executable.lastPathComponent) failed (status \(exitStatus))"
                     + (fallback.isEmpty ? "" : ": \(fallback)")
             )
@@ -259,7 +259,7 @@ enum CommandProcess {
         var descriptors = [Int32](repeating: -1, count: 2)
         let result = descriptors.withUnsafeMutableBufferPointer { Darwin.pipe($0.baseAddress!) }
         guard result == 0 else {
-            throw TranscriptionCommandError("could not create command output pipe: \(String(cString: strerror(errno)))")
+            throw HandyError("could not create Handy output pipe: \(String(cString: strerror(errno)))")
         }
         for descriptor in descriptors {
             let flags = fcntl(descriptor, F_GETFD)
@@ -267,7 +267,7 @@ enum CommandProcess {
                 let error = errno
                 Darwin.close(descriptors[0])
                 Darwin.close(descriptors[1])
-                throw TranscriptionCommandError("could not configure command output pipe: \(String(cString: strerror(error)))")
+                throw HandyError("could not configure Handy output pipe: \(String(cString: strerror(error)))")
             }
         }
         return descriptors
@@ -298,7 +298,7 @@ enum CommandProcess {
 
     static func withTemporaryDirectory<T>(_ body: (URL) throws -> T) throws -> T {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quill-command-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("quill-handy-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
         )
