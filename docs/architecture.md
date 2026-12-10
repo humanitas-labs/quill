@@ -14,7 +14,8 @@ Quill product
 ├── macOS implementation
 │   ├── Swift and AppKit lifecycle
 │   ├── Core Audio capture
-│   └── Core ML transcription through FluidAudio
+│   ├── default Core ML transcription through FluidAudio / Parakeet
+│   └── optional transcription through the Handy CLI using its downloaded models
 ├── Windows implementation
     ├── native Windows lifecycle
     ├── WASAPI microphone and process-loopback capture

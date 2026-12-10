@@ -38,13 +38,7 @@ enum Config {
         transcription()?["enabled"] as? Bool ?? true
     }
 
-    /// Configured engine name. Only "parakeet" ships today; the coordinator
-    /// warns and falls back for anything else.
-    static func transcriptionEngine() -> String {
-        transcription()?["engine"] as? String ?? "parakeet"
-    }
-
-    private static func transcription() -> [String: Any]? {
+    static func transcription() -> [String: Any]? {
         load()?["transcription"] as? [String: Any]
     }
 

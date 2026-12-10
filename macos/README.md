@@ -104,8 +104,35 @@ on next launch (the filesystem is the queue: a session with `meta.json` but no
 `transcript.json` is pending). Failures append to the session's
 `transcribe.log` and never block later jobs.
 
-The engine sits behind a small protocol; a Whisper engine (WhisperKit
-large-v3-turbo) is planned as the fallback / re-transcription option.
+### Reuse models from Handy
+
+If you already use [Handy](https://github.com/cjpais/Handy), Quill can reuse
+its locally downloaded speech models, including multilingual models. Install
+a Handy build with `--transcribe-file`, `--model`, `--list-models`, and `--json`
+(verified with 0.10.2), and download at least one model in Handy.
+
+```json
+{ "transcription": { "engine": "handy" } }
+```
+
+Quill prefers a downloaded model marked recommended by Handy, then picks
+the first downloaded model by ID if none are recommended. Set
+`transcription.handy_model` to a specific ID from
+`/Applications/Handy.app/Contents/MacOS/handy --list-models --json` to override
+that choice. Quill doesn't download models, and won't substitute another
+model when the specified one is missing. Run `quill doctor` to check the CLI
+and see the model Quill will use before you record.
+
+Quill searches `/Applications/Handy.app`, `~/Applications/Handy.app`,
+`/opt/homebrew/bin/handy`, and `/usr/local/bin/handy`. Set
+`transcription.handy_executable` to an absolute path (or `~/...`) to override
+discovery.
+
+Handy runs locally on temporary 16 kHz mono WAV chunks of at most five
+minutes. Its file mode returns text without word timings, so each nonempty
+chunk becomes one transcript segment. Each chunk loads the model in a new
+process and has a ten-minute timeout. A Handy failure is logged in
+`transcribe.log` and leaves the session pending for retry on the next launch.
 
 ## Config
 
@@ -122,6 +149,7 @@ Optional, at `~/.config/quill/config.json`:
 - `recordings_dir` — where sessions land. Resolution order: `--out` flag >
   config > `~/Recordings`.
 - `transcription.enabled` — set `false` to just record.
+- `transcription.engine` — `parakeet` (default) or `handy`.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
   Set `true` when recording meetings through the speakers, so playback doesn't
   bleed into the mic track and get transcribed twice as "me". The trade: while
@@ -150,7 +178,7 @@ quill install --uninstall
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
 - **AVAudioFile** — streaming AAC encode into CAF
-- **FluidAudio / Parakeet** — on-device Core ML transcription
+- **Speech engines** — FluidAudio / Parakeet by default, with optional Handy CLI support
 - **NSStatusItem** — the whole UI
 
 ## Gotchas
@@ -160,7 +188,7 @@ quill install --uninstall
   per-process picker if it bothers you).
 - If recordings come out silent, check System Settings → Privacy & Security →
   Screen & System Audio Recording.
-- Parakeet v2 is English-only. Other languages will come with the Whisper
-  engine.
+- The default Parakeet v2 model is English-only. For other languages, you
+  can use a compatible multilingual model downloaded in Handy.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can
   attribute permissions to quill itself when running as a LaunchAgent.

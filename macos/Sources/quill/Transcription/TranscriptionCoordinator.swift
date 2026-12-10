@@ -19,6 +19,20 @@ actor TranscriptionCoordinator {
     private var engine: TranscriptionEngine?
     private var lastFailure: String?
     private var statusHandler: (@Sendable (Status) -> Void)?
+    private let engineFactory: @Sendable () throws -> any TranscriptionEngine
+
+    init(engineFactory: @escaping @Sendable () throws -> any TranscriptionEngine = { try makeEngine() }) {
+        self.engineFactory = engineFactory
+    }
+
+    static func makeEngine(configuration: [String: Any] = Config.transcription() ?? [:]) throws -> any TranscriptionEngine {
+        let configured = configuration["engine"] as? String ?? "parakeet"
+        if configured == "handy" { return HandyEngine(selection: try HandyEngine.select(configuration: configuration)) }
+        if configured != "parakeet" {
+            FileHandle.standardError.write(Data("warning: unknown transcription engine \"\(configured)\" — using parakeet\n".utf8))
+        }
+        return ParakeetEngine()
+    }
 
     func setStatusHandler(_ handler: @escaping @Sendable (Status) -> Void) {
         statusHandler = handler
@@ -101,7 +115,8 @@ actor TranscriptionCoordinator {
         drainIfIdle()
     }
 
-    private func transcribe(_ dir: URL) async throws {
+    // Internal for exercising the entire persistence path without UI notifications.
+    func transcribe(_ dir: URL) async throws {
         // Both metadata schemas normalize to ordered (file, speaker, offset)
         // inputs — one per segment under v2, one per track under v1. Each
         // segment transcribes independently and shifts onto the session
@@ -113,6 +128,7 @@ actor TranscriptionCoordinator {
         for input in inputs {
             let audio = dir.appendingPathComponent(input.file)
             guard FileManager.default.fileExists(atPath: audio.path) else {
+                if engine is HandyEngine { throw HandyError("session audio file is missing: \(audio.path)") }
                 log(dir, "skipping missing segment \(input.file)")
                 continue
             }
@@ -123,6 +139,8 @@ actor TranscriptionCoordinator {
             do {
                 segments = try await engine.transcribe(audio)
             } catch {
+                // Preserve native behavior, but never mark a failed Handy job complete.
+                if engine is HandyEngine && !(error is UnreadableTranscriptionInput) { throw error }
                 log(dir, "skipping \(input.file): \(error)")
                 continue
             }
@@ -142,14 +160,7 @@ actor TranscriptionCoordinator {
 
     private func preparedEngine() async throws -> TranscriptionEngine {
         if let engine { return engine }
-        let configured = Config.transcriptionEngine()
-        if configured != "parakeet" {
-            FileHandle.standardError.write(
-                Data(
-                    "warning: unknown transcription engine \"\(configured)\" — using parakeet\n".utf8
-                ))
-        }
-        let engine = ParakeetEngine()
+        let engine = try engineFactory()
         try await engine.prepare()
         self.engine = engine
         return engine
