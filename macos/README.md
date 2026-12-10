@@ -178,7 +178,7 @@ quill install --uninstall
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
 - **AVAudioFile** — streaming AAC encode into CAF
-- **FluidAudio / Parakeet** — on-device Core ML transcription
+- **Speech engines** — FluidAudio / Parakeet by default, with optional Handy CLI support
 - **NSStatusItem** — the whole UI
 
 ## Gotchas
